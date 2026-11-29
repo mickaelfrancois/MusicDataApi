@@ -12,6 +12,7 @@ builder.Services.AddFeatures();
 builder.Services.AddDataContext(builder.Configuration);
 builder.Services.AddServices(builder.Configuration);
 
+builder.Services.AddSingleton<MusicData.Shared.Telemetry.ActiveClientTracker>();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 builder.Services.AddIpRateLimiting(builder.Configuration);
@@ -56,6 +57,7 @@ app.UseIpRateLimiting();
 
 app.UseAuthentication();
 app.UseAuthorization();
+MusicData.Api.ActiveClientTrackingMiddleware.UseActiveClientTracking(app);
 app.UseResponseCaching();
 
 app.MapArtistsApiV1();

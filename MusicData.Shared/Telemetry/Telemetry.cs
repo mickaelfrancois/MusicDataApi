@@ -21,6 +21,14 @@ public static class Telemetry
     public static readonly Histogram<double> RequestDuration =
         Meter.CreateHistogram<double>("musicdata.request.duration", "ms", "Duration of API requests handled");
 
+    /// <summary>Clients distincts vus récemment, par fenêtre (5m, 60m). Alimenté par <see cref="ActiveClientTracker"/>.</summary>
+    public static readonly ObservableGauge<int> ActiveClients =
+        Meter.CreateObservableGauge("musicdata.clients.active", () => new[]
+        {
+            new Measurement<int>(ActiveClientTracker.Current?.CountSince(TimeSpan.FromMinutes(5)) ?? 0, new KeyValuePair<string, object?>("window", "5m")),
+            new Measurement<int>(ActiveClientTracker.Current?.CountSince(TimeSpan.FromMinutes(60)) ?? 0, new KeyValuePair<string, object?>("window", "60m")),
+        }, "clients", "Distinct clients seen within the window");
+
     /// <summary>Classe une exception d'appel externe : timeout, rate_limited ou error.</summary>
     public static string ClassifyOutcome(Exception ex) => ex switch
     {
