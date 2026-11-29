@@ -104,6 +104,9 @@ public static class ConfigureServices
                metricsBuilder
                    .SetResourceBuilder(ResourceBuilder.CreateDefault().AddService("MusicDataApi"))
                    .AddMeter("MusicDataApi")
+                   // Built-in runtime/host meters (net9+, no extra package): dotnet.* process/GC/thread-pool,
+                   // kestrel.* connections, aspnetcore.rate_limiting.*.
+                   .AddMeter("System.Runtime", "Microsoft.AspNetCore.Server.Kestrel", "Microsoft.AspNetCore.RateLimiting")
                    .AddAspNetCoreInstrumentation()
                    .AddHttpClientInstrumentation();
 
