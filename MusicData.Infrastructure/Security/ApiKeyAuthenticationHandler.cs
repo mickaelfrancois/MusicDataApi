@@ -3,10 +3,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
+using Microsoft.Net.Http.Headers;
 using MusicData.Shared.Telemetry;
 
 namespace MusicData.Infrastructure.Security;
@@ -41,6 +43,13 @@ internal sealed class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKey
         string? configuredApiKey = _configuration[Options.KeyConfigPath];
         if (string.IsNullOrWhiteSpace(configuredApiKey))
             return Task.FromResult(AuthenticateResult.Fail("API Key not configured on server."));
+
+        // Requests issued by a web page (cross-site <img>, fetch…) are refused before the key is even looked at,
+        // and never counted toward a ban: otherwise any page could get its visitors' address (and the app on
+        // the same network) banned. The native app never sends these headers, and a page cannot forge them.
+        // Spoofing them from a script gains nothing either: the key is not checked, so nothing can be guessed.
+        if (IsBrowserCrossOriginRequest(Request.Headers))
+            return Task.FromResult(AuthenticateResult.Fail("Browser requests are not accepted."));
 
         if (!Request.Headers.TryGetValue(Options.HeaderName, out StringValues headerValues))
             return Task.FromResult(AuthenticateResult.Fail(new ApiKeyRejectedException("missing")));
@@ -78,6 +87,14 @@ internal sealed class ApiKeyAuthenticationHandler : AuthenticationHandler<ApiKey
 
         await base.HandleChallengeAsync(properties);
     }
+
+    /// <summary>
+    /// True for a request a browser sent on behalf of a page: an <c>Origin</c> header, or a <c>Sec-Fetch-Site</c>
+    /// other than <c>none</c> (<c>none</c> = typed in the address bar, which a page cannot trigger).
+    /// </summary>
+    internal static bool IsBrowserCrossOriginRequest(IHeaderDictionary headers) =>
+        headers.ContainsKey(HeaderNames.Origin)
+        || (headers.TryGetValue("Sec-Fetch-Site", out StringValues site) && !string.Equals(site.ToString(), "none", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsApiKeyValid(string providedApiKey, string configuredApiKey, string? previousApiKey)
     {

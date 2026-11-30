@@ -60,6 +60,49 @@ public class IpBanTests : IClassFixture<MusicDataApiFactory>
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(ProtectedPath)).StatusCode);
     }
 
+    [Theory]
+    [InlineData("Sec-Fetch-Site", "cross-site")]
+    [InlineData("Sec-Fetch-Site", "same-site")]
+    [InlineData("Origin", "https://evil.example")]
+    public async Task BrowserRequests_AreRefused_WithoutCountingTowardTheBan(string header, string value)
+    {
+        // A malicious page making its visitors' browser hit the API must not get their address banned.
+        using WebApplicationFactory<Program> host = CreateHost();
+        using HttpClient browser = CreateClient(host, "203.0.113.90", apiKey: null);
+        browser.DefaultRequestHeaders.Add(header, value);
+
+        for (int i = 0; i < 5; i++)
+            Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync(ProtectedPath)).StatusCode);
+
+        using HttpClient app = CreateClient(host, "203.0.113.90", MusicDataApiFactory.TestApiKey);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.GetAsync(ProtectedPath)).StatusCode);
+    }
+
+    [Fact]
+    public async Task BrowserRequests_AreRefused_EvenWithTheRightKey()
+    {
+        // Spoofing the headers from a script must not turn into an unbanned key oracle.
+        using WebApplicationFactory<Program> host = CreateHost();
+        using HttpClient client = CreateClient(host, "203.0.113.91", MusicDataApiFactory.TestApiKey);
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(ProtectedPath)).StatusCode);
+    }
+
+    [Fact]
+    public async Task AddressBarRequests_StillCountTowardTheBan()
+    {
+        // Sec-Fetch-Site: none cannot be triggered by a page, so it gets no exemption.
+        using WebApplicationFactory<Program> host = CreateHost();
+        using HttpClient client = CreateClient(host, "203.0.113.92", "wrong-key");
+        client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "none");
+
+        for (int i = 0; i < 3; i++)
+            await client.GetAsync(ProtectedPath);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(ProtectedPath)).StatusCode);
+    }
+
     [Fact]
     public async Task ServerWithoutConfiguredKey_NeverBans()
     {

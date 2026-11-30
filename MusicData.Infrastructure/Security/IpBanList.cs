@@ -82,14 +82,15 @@ internal sealed class IpBanList : IIpBanReader
 
         if (_bans.Count >= _options.MaxEntries)
         {
-            _logger.LogWarning("IP ban table full ({MaxEntries} entries), {Client} not banned.", _options.MaxEntries, key);
+            _logger.LogWarning("IP ban table full ({MaxEntries} entries), a client was not banned.", _options.MaxEntries);
             return false;
         }
 
         DateTimeOffset bannedUntil = now + _options.Duration;
         _bans[key] = new IpBan(key, now, bannedUntil, window.Count);
         Telemetry.IpBans.Add(1);
-        _logger.LogWarning("Client {Client} banned until {BannedUntil:u} after {Count} rejected API keys.", key, bannedUntil, window.Count);
+        // The address is personal data: never logged. GET /v1/admin/ip-bans (admin key, no-store) shows it.
+        _logger.LogWarning("Client banned until {BannedUntil:u} after {Count} rejected API keys.", bannedUntil, window.Count);
         return true;
     }
 
