@@ -2,9 +2,12 @@
 using LiteDB;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using MusicData.Application.Interfaces;
 using MusicData.Infrastructure.Concurrency;
 using MusicData.Infrastructure.HealthChecks;
@@ -27,6 +30,13 @@ namespace MusicData.Infrastructure;
 
 public static class ConfigureServices
 {
+    /// <summary>The app's scheme; also the identity's AuthenticationType once authenticated by it.</summary>
+    public const string ApiKeyScheme = "ApiKeyScheme";
+    private const string AdminKeyScheme = "AdminKeyScheme";
+
+    /// <summary>Admin key (rok-telemetry); when empty, the admin endpoints are not mapped at all.</summary>
+    public const string AdminKeyConfigPath = "AdminSettings:Key";
+
     public static IServiceCollection AddDataContext(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentException.ThrowIfNullOrEmpty(configuration.GetConnectionString("DefaultConnection"));
@@ -127,21 +137,53 @@ public static class ConfigureServices
         return services;
     }
 
-    public static IServiceCollection AddApiAuthentication(this IServiceCollection services)
+    public static IServiceCollection AddApiAuthentication(this IServiceCollection services, IConfiguration configuration)
     {
+        IpBanOptions banOptions = configuration.GetSection(IpBanOptions.SectionName).Get<IpBanOptions>() ?? new IpBanOptions();
+
+        // Proxies are never banned: when a request reaches us without a forwarded client address,
+        // RemoteIpAddress is the proxy's, and banning it would ban every client behind it.
+        string[] exempt =
+        [
+            .. banOptions.Exempt,
+            .. configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [],
+            .. configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [],
+        ];
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(sp => new IpBanList(
+            banOptions, exempt, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<IpBanList>>()));
+        services.AddSingleton<IIpBanReader>(sp => sp.GetRequiredService<IpBanList>());
+
         services.AddAuthentication(options =>
         {
-            options.DefaultAuthenticateScheme = "ApiKeyScheme";
-            options.DefaultChallengeScheme = "ApiKeyScheme";
+            options.DefaultAuthenticateScheme = ApiKeyScheme;
+            options.DefaultChallengeScheme = ApiKeyScheme;
         })
-        .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(
-                "ApiKeyScheme", options => { options.TimeProvider = TimeProvider.System; });
+        .AddScheme<ApiKeySchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyScheme, options =>
+        {
+            options.TimeProvider = TimeProvider.System;
+        })
+        // Distinct from the app key: the app key ships inside the mobile app, so it must never unlock admin data.
+        .AddScheme<ApiKeySchemeOptions, ApiKeyAuthenticationHandler>(AdminKeyScheme, options =>
+        {
+            options.TimeProvider = TimeProvider.System;
+            options.HeaderName = "X-Admin-Key";
+            options.KeyConfigPath = AdminKeyConfigPath;
+            options.PreviousKeyConfigPath = null;
+        });
 
         services.AddAuthorization(options =>
         {
             options.AddPolicy("ApiKeyPolicy", policy =>
             {
-                policy.AddAuthenticationSchemes("ApiKeyScheme");
+                policy.AddAuthenticationSchemes(ApiKeyScheme);
+                policy.RequireAuthenticatedUser();
+            });
+
+            options.AddPolicy("AdminKeyPolicy", policy =>
+            {
+                policy.AddAuthenticationSchemes(AdminKeyScheme);
                 policy.RequireAuthenticatedUser();
             });
         });
@@ -181,6 +223,32 @@ public static class ConfigureServices
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Rejects banned addresses with an empty 403. Must run right after UseForwardedHeaders (to see the real
+    /// client address) and before the rate limiter and authentication (cheapest possible rejection).
+    /// </summary>
+    public static WebApplication UseIpBan(this WebApplication app)
+    {
+        IpBanList banList = app.Services.GetRequiredService<IpBanList>();
+
+        app.Use(async (context, next) =>
+        {
+            if (banList.IsBanned(context.Connection.RemoteIpAddress))
+            {
+                // UseStatusCodePages would otherwise fill the empty 403 with a ProblemDetails body.
+                if (context.Features.Get<IStatusCodePagesFeature>() is { } statusCodePages)
+                    statusCodePages.Enabled = false;
+
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+
+            await next(context);
+        });
+
+        return app;
     }
 
     public static WebApplication UseIpRateLimiting(this WebApplication app)

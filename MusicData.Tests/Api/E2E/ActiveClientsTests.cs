@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using MusicData.Shared.Telemetry;
 
@@ -60,6 +61,23 @@ public class ActiveClientsTests
 
         Assert.Equal(System.Net.HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public async Task AdminCalls_AreIgnored()
+    {
+        using MusicDataApiFactory root = new();
+        using WebApplicationFactory<Program> factory = root.WithWebHostBuilder(b =>
+            b.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?> { ["AdminSettings:Key"] = "admin-key" })));
+        using HttpClient admin = factory.CreateClient();
+        admin.DefaultRequestHeaders.Add("X-Admin-Key", "admin-key");
+        admin.DefaultRequestHeaders.Add("X-Rok-Install", Guid.NewGuid().ToString());
+
+        HttpResponseMessage response = await admin.GetAsync("/v1/admin/ip-bans");
+
+        Assert.Equal(System.Net.HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(0, factory.Services.GetRequiredService<ActiveClientTracker>().CountSince(Window));
     }
 
     [Fact]
