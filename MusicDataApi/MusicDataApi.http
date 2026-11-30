@@ -1,5 +1,6 @@
 @HostAddress = https://musicdata-api.fpc-france.com
 @ApiKey = set-your-x-api-key-here
+@AdminKey = set-your-x-admin-key-here
 
 @artistMbid = a8d77515-f7b7-4d71-9646-8446a3b2a341
 @albumMbid = 98cfdc56-7acf-4ecb-8b42-71c5b1c7421b
@@ -35,6 +36,13 @@ X-Api-Key: {{ApiKey}}
 GET {{HostAddress}}/v1/lyrics?title={{title}}&artistname={{artistName}}&albumname={{albumName}}&duration={{duration}}
 Accept: application/json
 X-Api-Key: {{ApiKey}}
+
+###
+
+# Admin (rok-telemetry): needs AdminSettings:Key on the server; {{AdminKey}} is never the app key.
+GET {{HostAddress}}/v1/admin/ip-bans
+Accept: application/json
+X-Admin-Key: {{AdminKey}}
 
 ###
 

@@ -29,6 +29,14 @@ public static class Telemetry
             new Measurement<int>(ActiveClientTracker.Current?.CountSince(TimeSpan.FromMinutes(60)) ?? 0, new KeyValuePair<string, object?>("window", "60m")),
         }, "clients", "Distinct clients seen within the window");
 
+    /// <summary>Clés d'API refusées sur un endpoint protégé, par raison (missing, invalid). Jamais d'IP en tag.</summary>
+    public static readonly Counter<long> AuthFailures =
+        Meter.CreateCounter<long>("musicdata.auth.failures", "requests", "Requests rejected for a missing or invalid API key");
+
+    /// <summary>Bannissements d'IP créés (seuil d'échecs d'authentification atteint). Jamais d'IP en tag.</summary>
+    public static readonly Counter<long> IpBans =
+        Meter.CreateCounter<long>("musicdata.ip_bans", "bans", "Client addresses banned after repeated API key failures");
+
     /// <summary>Classe une exception d'appel externe : timeout, rate_limited ou error.</summary>
     public static string ClassifyOutcome(Exception ex) => ex switch
     {

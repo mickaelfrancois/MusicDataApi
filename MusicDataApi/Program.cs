@@ -17,7 +17,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks();
 builder.Services.AddIpRateLimiting(builder.Configuration);
 builder.Services.AddResponseCaching();
-builder.Services.AddApiAuthentication();
+builder.Services.AddApiAuthentication(builder.Configuration);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<MusicData.Api.ExternalServicesExceptionHandler>();
 
@@ -48,6 +48,9 @@ if (app.Environment.IsDevelopment())
 
 app.UseForwardedHeaders(MusicData.Api.ForwardedHeadersSetup.Create(app.Configuration));
 
+// Banned addresses (repeated missing/invalid API keys) are turned away before anything else runs.
+app.UseIpBan();
+
 if (!app.Environment.IsEnvironment("Docker"))
     app.UseHttpsRedirection();
 
@@ -63,6 +66,7 @@ app.UseResponseCaching();
 app.MapArtistsApiV1();
 app.MapAlbumsApiV1();
 app.MapLyricsApiV1();
+app.MapAdminApiV1(app.Configuration);
 
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
